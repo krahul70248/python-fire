@@ -60,6 +60,11 @@ class FireTest(testutils.BaseTestCase):
   def testFireNoArgs(self):
     self.assertEqual(fire.Fire(tc.MixedDefaults, command=['ten']), 10)
 
+  def testFireBuiltinPositionalOnlyDefaults(self):
+    self.assertEqual(fire.Fire({'x': 3}.get, command=['x']), 3)
+    self.assertIsNone(fire.Fire({'x': 3}.get, command=['missing']))
+    self.assertEqual(fire.Fire({'x': 3}.get, command=['missing', '9']), 9)
+
   def testFireExceptions(self):
     # Exceptions of Fire are printed to stderr and a FireExit is raised.
     with self.assertRaisesFireExit(2):

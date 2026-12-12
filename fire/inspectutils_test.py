@@ -15,6 +15,7 @@
 """Tests for the inspectutils module."""
 
 import os
+import sys
 
 from fire import inspectutils
 from fire import test_components as tc
@@ -51,6 +52,21 @@ class InspectUtilsTest(testutils.BaseTestCase):
     self.assertEqual(spec.kwonlyargs, [])
     self.assertEqual(spec.kwonlydefaults, {})
     self.assertEqual(spec.annotations, {})
+
+  def testGetFullArgSpecFromBuiltinWithPositionalOnlyDefaults(self):
+    spec = inspectutils.GetFullArgSpec({}.get)
+    self.assertEqual(spec.args, ['key', 'default'])
+    self.assertEqual(spec.defaults, (None,))
+
+  def testMixedPositionalOnlyAndKeywordDefaults(self):
+    if sys.version_info < (3, 8):
+      self.skipTest('Positional-only syntax requires Python 3.8')
+    namespace = {}
+    exec('def f(x, y=7, /, z=2, *, flag=True): pass', namespace)
+    spec = inspectutils.GetFullArgSpec(namespace['f'])
+    self.assertEqual(spec.args, ['x', 'y', 'z'])
+    self.assertEqual(spec.defaults, (7, 2))
+    self.assertEqual(spec.kwonlydefaults, {'flag': True})
 
   def testGetFullArgSpecFromSlotWrapper(self):
     spec = inspectutils.GetFullArgSpec(tc.NoDefaults)
