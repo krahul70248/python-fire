@@ -460,16 +460,25 @@ def _Commands(component, depth=3):
   if depth < 1:
     return
 
+  class_attrs = inspectutils.GetClassAttrsDict(component) or {}
   # By setting class_attrs={} we don't hide methods in completion.
   for member_name, member in VisibleMembers(component, class_attrs={},
                                             verbose=False):
     # TODO(dbieber): Also skip components we've already seen.
+    class_attr = class_attrs.get(member_name)
     member_name = _FormatForCommand(member_name)
 
     yield (member_name,)
 
-    for command in _Commands(member, depth - 1):
-      yield (member_name,) + command
+    if (class_attr and class_attr.kind == 'method'
+        and inspect.isfunction(member)):
+      # Instance methods on classes have an unbound receiver.
+      spec = inspectutils.GetFullArgSpec(member)
+      for completion in _CompletionsFromArgs(spec.args[1:] + spec.kwonlyargs):
+        yield (member_name, completion)
+    else:
+      for command in _Commands(member, depth - 1):
+        yield (member_name,) + command
 
 
 def _IsOption(arg):

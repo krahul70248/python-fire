@@ -124,6 +124,41 @@ class TabCompletionTest(testutils.BaseTestCase):
     self.assertIn('--alpha', script)
     self.assertIn('--beta', script)
 
+  def testClassScriptOmitsUnboundMethodReceiver(self):
+    class Base:
+      def inherited(self, value):
+        pass
+
+    class Example(Base):
+      def plain(self):
+        pass
+
+      def renamed(receiver, value, *, keyword=None):
+        pass
+
+      @classmethod
+      def grouped(cls, value):
+        pass
+
+      @staticmethod
+      def static(self):
+        pass
+
+    # pylint: disable=protected-access
+    commands = set(completion._Commands(Example))
+    self.assertNotIn(('plain', '--self'), commands)
+    self.assertNotIn(('inherited', '--self'), commands)
+    self.assertNotIn(('renamed', '--receiver'), commands)
+    self.assertNotIn(('grouped', '--cls'), commands)
+    self.assertIn(('inherited', '--value'), commands)
+    self.assertIn(('renamed', '--value'), commands)
+    self.assertIn(('renamed', '--keyword'), commands)
+    self.assertIn(('grouped', '--value'), commands)
+    self.assertIn(('static', '--self'), commands)
+
+    self.assertNotIn('--self', completion.Script('group', Base))
+    self.assertNotIn('-l self', completion.Script('group', Base, shell='fish'))
+
   def testDeepDictFishScript(self):
     deepdict = {'level1': {'level2': {'level3': {'level4': {}}}}}
     script = completion.Script('deepdict', deepdict, shell='fish')
