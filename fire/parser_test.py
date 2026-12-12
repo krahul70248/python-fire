@@ -96,6 +96,19 @@ class ParserTest(testutils.BaseTestCase):
   def testDefaultParseValueBareWordsLists(self):
     self.assertEqual(parser.DefaultParseValue('[one, 2, "3"]'), ['one', 2, '3'])
 
+  def testDefaultParseValueUnicodeBareWords(self):
+    self.assertEqual(parser.DefaultParseValue('[K, K]'), ['K', 'K'])
+    self.assertEqual(parser.DefaultParseValue('[Ｆｉｒｅ, Fire]'),
+                     ['Ｆｉｒｅ', 'Fire'])
+    self.assertEqual(parser.DefaultParseValue('[Ｔｒｕｅ, True]'),
+                     ['Ｔｒｕｅ', True])
+    self.assertEqual(parser.DefaultParseValue('[e\u0301, é]'), ['e\u0301', 'é'])
+    self.assertEqual(parser.DefaultParseValue('[\n K,\r\n Ｋ]'), ['K', 'Ｋ'])
+
+  def testDefaultParseValueUnicodeDictKeys(self):
+    self.assertEqual(parser.DefaultParseValue('{K: 1, K: 2}'),
+                     {'K': 1, 'K': 2})
+
   def testDefaultParseValueDict(self):
     self.assertEqual(
         parser.DefaultParseValue('{"abc": 5, "123": 1}'), {'abc': 5, '123': 1})

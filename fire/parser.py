@@ -99,15 +99,17 @@ def _LiteralEval(value):
   if isinstance(root.body, ast.BinOp):
     raise ValueError(value)
 
+  # AST names are NFKC-normalized, but bare words become string values.
+  source_lines = value.encode('utf-8').splitlines()
   for node in ast.walk(root):
     for field, child in ast.iter_fields(node):
       if isinstance(child, list):
         for index, subchild in enumerate(child):
           if isinstance(subchild, ast.Name):
-            child[index] = _Replacement(subchild)
+            child[index] = _Replacement(subchild, source_lines)
 
       elif isinstance(child, ast.Name):
-        replacement = _Replacement(child)
+        replacement = _Replacement(child, source_lines)
         setattr(node, field, replacement)
 
   # ast.literal_eval supports the following types:
@@ -116,16 +118,29 @@ def _LiteralEval(value):
   return ast.literal_eval(root)
 
 
-def _Replacement(node):
+def _Replacement(node, source_lines):
   """Returns a node to use in place of the supplied node in the AST.
 
   Args:
     node: A node of type Name. Could be a variable, or builtin constant.
+    source_lines: The original source split into UTF-8 encoded lines.
   Returns:
     A node to use in place of the supplied Node. Either the same node, or a
-    String node whose value matches the Name node's id.
+    String node containing the Name node's original source text.
   """
-  value = node.id
+  line = source_lines[node.lineno - 1]
+  end = getattr(node, 'end_col_offset', None)
+  if end is not None:
+    value = line[node.col_offset:end].decode('utf-8')
+  else:
+    # Python 3.7 AST nodes have no end offsets.
+    remaining = line[node.col_offset:].decode('utf-8')
+    length = 0
+    for char in remaining:
+      if not ('a' + char).isidentifier():
+        break
+      length += 1
+    value = remaining[:length]
   # These are the only builtin constants supported by literal_eval.
   if value in ('True', 'False', 'None'):
     return node
