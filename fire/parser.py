@@ -113,7 +113,12 @@ def _LiteralEval(value):
   # ast.literal_eval supports the following types:
   # strings, bytes, numbers, tuples, lists, dicts, sets, booleans, and None
   # (bytes and set literals only starting with Python 3.2)
-  return ast.literal_eval(root)
+  try:
+    return ast.literal_eval(root)
+  except TypeError as exc:
+    # Invalid container members can be unhashable, e.g. {[1]: 2}.
+    # Treat such expressions like other invalid literals.
+    raise ValueError(value) from exc
 
 
 def _Replacement(node):

@@ -96,6 +96,13 @@ class ParserTest(testutils.BaseTestCase):
   def testDefaultParseValueBareWordsLists(self):
     self.assertEqual(parser.DefaultParseValue('[one, 2, "3"]'), ['one', 2, '3'])
 
+  def testDefaultParseValueUnhashableLiterals(self):
+    for value in ('{[1]: 2}', '{{1}}', '{[1]}', '[{[1]: 2}]'):
+      with self.subTest(value=value):
+        self.assertEqual(value, parser.DefaultParseValue(value))
+    self.assertEqual({1: 2}, parser.DefaultParseValue('{1: 2}'))
+    self.assertEqual({1, 2}, parser.DefaultParseValue('{1, 2}'))
+
   def testDefaultParseValueDict(self):
     self.assertEqual(
         parser.DefaultParseValue('{"abc": 5, "123": 1}'), {'abc': 5, '123': 1})
