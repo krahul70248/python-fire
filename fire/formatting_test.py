@@ -49,6 +49,25 @@ class FormattingTest(testutils.BaseTestCase):
                       'chicken |',
                       'cheese'], lines)
 
+  def test_wrap_long_first_item(self):
+    self.assertEqual(['longword |', 'short'],
+                     formatting.WrappedJoin(['longword', 'short'], width=5))
+    self.assertEqual(['longword'],
+                     formatting.WrappedJoin(['longword'], width=5))
+
+  def test_exact_width_middle_truncate(self):
+    self.assertEqual('1234567', formatting.EllipsisMiddleTruncate(
+        '1234567', 7, LINE_LENGTH))
+
+  def test_ellipsis_at_narrow_widths(self):
+    for width in range(4):
+      with self.subTest(width=width):
+        expected = '...'[:width]
+        self.assertEqual(expected, formatting.EllipsisTruncate(
+            'abcdef', width, width))
+        self.assertEqual(expected, formatting.EllipsisMiddleTruncate(
+            'abcdef', width, width))
+
   def test_ellipsis_truncate(self):
     text = 'This is a string'
     truncated_text = formatting.EllipsisTruncate(

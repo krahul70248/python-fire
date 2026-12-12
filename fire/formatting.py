@@ -50,13 +50,15 @@ def WrappedJoin(items, separator=' | ', width=80):
       if len(current_line) + len(item) <= width:
         current_line += item
       else:
-        lines.append(current_line.rstrip())
+        if current_line:
+          lines.append(current_line.rstrip())
         current_line = item
     else:
       if len(current_line) + len(item) + len(separator) <= width:
         current_line += item + separator
       else:
-        lines.append(current_line.rstrip())
+        if current_line:
+          lines.append(current_line.rstrip())
         current_line = item + separator
 
   lines.append(current_line)
@@ -74,6 +76,8 @@ def EllipsisTruncate(text, available_space, line_length):
   # No need to truncate
   if len(text) <= available_space:
     return text
+  if available_space <= len(ELLIPSIS):
+    return ELLIPSIS[:max(0, available_space)]
   return text[:available_space - len(ELLIPSIS)] + ELLIPSIS
 
 
@@ -81,8 +85,10 @@ def EllipsisMiddleTruncate(text, available_space, line_length):
   """Truncates text from the middle with ellipsis."""
   if available_space < len(ELLIPSIS):
     available_space = line_length
-  if len(text) < available_space:
+  if len(text) <= available_space:
     return text
+  if available_space <= len(ELLIPSIS):
+    return ELLIPSIS[:max(0, available_space)]
   available_string_len = available_space - len(ELLIPSIS)
   first_half_len = int(available_string_len / 2)  # start from middle
   second_half_len = available_string_len - first_half_len
