@@ -44,7 +44,6 @@ TODO(dbieber): Support these features.
 - Also ":rtype str" with no closing ":" has come up.
 - Return types are not supported.
 - "# Returns" as a section title style
-- ":raises ExceptionType: Description" ignores the ExceptionType currently.
 - "Defaults to X" occurs sometimes.
 - "True | False" indicates bool type.
 """
@@ -259,7 +258,7 @@ def _join_lines(lines):
       started = True
       group_lines.append(stripped_line)
     else:
-      if started:
+      if started and group_lines:
         group_text = ' '.join(group_lines)
         group_texts.append(group_text)
         group_lines = []
@@ -287,6 +286,9 @@ def _get_or_create_arg_by_name(state, name, is_kwarg=False):
   """
   for arg in state.args + state.kwargs:
     if arg.name == name:
+      if is_kwarg and arg in state.args:
+        state.args.remove(arg)
+        state.kwargs.append(arg)
       return arg
   arg = Namespace()  # TODO(dbieber): Switch to an explicit class.
   arg.name = name
@@ -311,12 +313,7 @@ def _is_arg_name(name):
   Returns:
     True if name looks like an arg name, False otherwise.
   """
-  name = name.strip()
-  # arg_pattern is a letter or underscore followed by
-  # zero or more letters, numbers, or underscores.
-  arg_pattern = r'^[a-zA-Z_]\w*$'
-  re.match(arg_pattern, name)
-  return re.match(arg_pattern, name) is not None
+  return name.strip().isidentifier()
 
 
 def _as_arg_name_and_type(text):
@@ -336,7 +333,9 @@ def _as_arg_name_and_type(text):
     return None
   if _is_arg_name(tokens[0]):
     type_token = ' '.join(tokens[1:])
-    type_token = type_token.lstrip('{([').rstrip('])}')
+    pairs = {'(': ')', '[': ']', '{': '}'}
+    if pairs.get(type_token[0]) == type_token[-1]:
+      type_token = type_token[1:-1]
     return tokens[0], type_token
   else:
     return None
@@ -354,7 +353,7 @@ def _as_arg_names(names_str):
     A list of arg names, or None if names_str doesn't look like a list of arg
     names.
   """
-  names = re.split(',| ', names_str)
+  names = re.split(r'[,\s]+', names_str)
   names = [name.strip() for name in names if name.strip()]
   for name in names:
     if not _is_arg_name(name):
@@ -385,27 +384,28 @@ def _cast_to_known_type(name):
 
 def _consume_google_args_line(line_info, state):
   """Consume a single line from a Google args section."""
-  split_line = line_info.remaining.split(':', 1)
-  if len(split_line) > 1:
-    first, second = split_line  # first is either the "arg" or "arg (type)"
-    if _is_arg_name(first.strip()):
-      arg = _get_or_create_arg_by_name(state, first.strip())
-      arg.description.lines.append(second.strip())
-      state.current_arg = arg
-    else:
-      arg_name_and_type = _as_arg_name_and_type(first)
-      if arg_name_and_type:
-        arg_name, type_str = arg_name_and_type
-        arg = _get_or_create_arg_by_name(state, arg_name)
+  if state.current_arg and line_info.indentation > state.arg_indent:
+    state.current_arg.description.lines.append(line_info.remaining)
+    return
+  first, colon, description = line_info.remaining.partition(':')
+  first = first.strip()
+  if first.startswith('**'):
+    first = first[2:]
+  elif first.startswith('*'):
+    first = first[1:]
+  if colon:
+    typed = _as_arg_name_and_type(first)
+    if typed or _is_arg_name(first):
+      name, type_str = typed or (first, None)
+      arg = _get_or_create_arg_by_name(state, name)
+      if type_str:
         arg.type.lines.append(type_str)
-        arg.description.lines.append(second.strip())
-        state.current_arg = arg
-      else:
-        if state.current_arg:
-          state.current_arg.description.lines.append(split_line[0])
-  else:
-    if state.current_arg:
-      state.current_arg.description.lines.append(split_line[0])
+      arg.description.lines.append(description.strip())
+      state.current_arg = arg
+      state.arg_indent = line_info.indentation
+      return
+  if state.current_arg:
+    state.current_arg.description.lines.append(line_info.remaining)
 
 
 def _consume_line(line_info, state):
@@ -444,10 +444,13 @@ def _consume_line(line_info, state):
           name,
           is_kwarg=directive_tokens[0] == 'key'
       )
-      if len(directive_tokens) == 3:
+      if len(directive_tokens) >= 3:
         # A param directive of the form ":param type arg:".
-        arg.type.lines.append(directive_tokens[1])
+        arg.type.lines.append(' '.join(directive_tokens[1:-1]))
       state.current_arg = arg
+    elif state.section.title == Sections.RAISES and len(directive_tokens) > 1:
+      exception = ' '.join(directive_tokens[1:])
+      line_info.remaining = exception + ': ' + line_info.remaining.strip()
     elif state.section.title == Sections.TYPE:
       name = directive_tokens[-1]
       arg = _get_or_create_arg_by_name(state, name)
@@ -464,34 +467,27 @@ def _consume_line(line_info, state):
     elif state.section.format == Formats.RST:
       state.current_arg.description.lines.append(line_info.remaining.strip())
     elif state.section.format == Formats.NUMPY:
-      line_stripped = line_info.remaining.strip()
-      if _is_arg_name(line_stripped):
-        # Token on its own line can either be the last word of the description
-        # of the previous arg, or a new arg. TODO: Whitespace can distinguish.
-        arg = _get_or_create_arg_by_name(state, line_stripped)
-        state.current_arg = arg
-      elif _line_is_numpy_parameter_type(line_info):
-        possible_args, type_data = line_stripped.split(':', 1)
-        arg_names = _as_arg_names(possible_args)  # re.split(' |,', s)
-        if arg_names:
-          for arg_name in arg_names:
-            arg = _get_or_create_arg_by_name(state, arg_name)
+      text = line_info.remaining.strip()
+      # Continuations belong to all names in a grouped declaration.
+      if state.numpy_args and line_info.indentation > state.arg_indent:
+        for arg in state.numpy_args:
+          arg.description.lines.append(text)
+        return
+      names, colon, type_data = text.partition(':')
+      arg_names = _as_arg_names(names) if colon else None
+      if not colon and _is_arg_name(text):
+        arg_names = [text]
+      if arg_names:
+        state.numpy_args = []
+        state.arg_indent = line_info.indentation
+        for name in arg_names:
+          arg = _get_or_create_arg_by_name(state, name)
+          if type_data:
             arg.type.lines.append(type_data)
-            state.current_arg = arg  # TODO(dbieber): Multiple current args.
-        else:  # Just an ordinary line.
-          if state.current_arg:
-            state.current_arg.description.lines.append(
-                line_info.remaining.strip())
-          else:
-            # TODO(dbieber): If not a blank line, add it to the description.
-            pass
-      else:  # Just an ordinary line.
-        if state.current_arg:
-          state.current_arg.description.lines.append(
-              line_info.remaining.strip())
-        else:
-          # TODO(dbieber): If not a blank line, add it to the description.
-          pass
+          state.numpy_args.append(arg)
+      else:
+        for arg in state.numpy_args:
+          arg.description.lines.append(text)
 
   elif state.section.title == Sections.RETURNS:
     state.returns.lines.append(line_info.remaining.strip())
@@ -567,6 +563,8 @@ def _update_section_state(line_info, state):
     section_updated = True
 
   if section_updated:
+    state.current_arg = None
+    state.numpy_args = []
     state.section.new = True
     state.section.indentation = line_info.indentation
     state.section.line1_indentation = line_info.next.indentation
@@ -613,7 +611,7 @@ def _matches_section_title(title, section_title):
   """
   title = title.lower()
   section_title = section_title.lower()
-  return section_title in (title, title[:-1])  # Supports plurals / some typos.
+  return title in (section_title, section_title + 's')
 
 
 def _matches_section(title, section):
@@ -665,6 +663,8 @@ def _google_section(line_info):
     A Section type if one matches, or None if no section type matches.
   """
   colon_index = line_info.remaining.find(':')
+  if colon_index < 0:
+    return None
   possible_title = line_info.remaining[:colon_index]
   return _section_from_possible_title(possible_title)
 
@@ -687,7 +687,7 @@ def _get_directive(line_info):
     The contents of a directive, or None if the line doesn't start with a
     directive.
   """
-  if line_info.stripped.startswith(':'):
+  if line_info.stripped.startswith(':') and ':' in line_info.stripped[1:]:
     return line_info.stripped.split(':', 2)[1]
   else:
     return None
@@ -714,11 +714,13 @@ def _rst_section(line_info):
     A Section type if one matches, or None if no section type matches.
   """
   directive = _get_directive(line_info)
-  if directive:
-    possible_title = directive.split()[0]
-    return _section_from_possible_title(possible_title)
-  else:
+  if not directive or not directive.strip():
     return None
+  parts = directive.split()
+  title = _section_from_possible_title(parts[0])
+  if title in (Sections.ARGS, Sections.TYPE) and len(parts) < 2:
+    return None
+  return title
 
 
 def _line_is_hyphens(line):
@@ -746,29 +748,3 @@ def _numpy_section(line_info):
     return _section_from_possible_title(possible_title)
   else:
     return None
-
-
-def _line_is_numpy_parameter_type(line_info):
-  """Returns whether the line contains a numpy style parameter type definition.
-
-  We look for a line of the form:
-  x : type
-
-  And we have to exclude false positives on argument descriptions containing a
-  colon by checking the indentation of the line above.
-
-  Args:
-    line_info: Information about the current line.
-  Returns:
-    True if the line is a numpy parameter type definition, False otherwise.
-  """
-  line_stripped = line_info.remaining.strip()
-  if ':' in line_stripped:
-    previous_indent = line_info.previous.indentation
-    current_indent = line_info.indentation
-    if ':' in line_info.previous.line and current_indent > previous_indent:
-      # The parameter type was the previous line; this is the description.
-      return False
-    else:
-      return True
-  return False
